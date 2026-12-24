@@ -110,6 +110,8 @@ function setAdminLoggedIn(val) {
 function createDefaultPortalConfig() {
   return {
     adminWa: '6281234567890',
+    consultUrl: 'aplikasiadministrasiguru-nine.vercel.app',
+    trialNote: 'Guru maupun pihak sekolah dapat mencoba fitur aplikasi terlebih dahulu sebelum memilih paket berlangganan.',
     payment: {
       banks: [
         { id: 'bri', bank: 'Bank BRI', number: '356101021986505', holder: 'ELSA AYUNINGTHIAS WAHYUDI' },
@@ -119,51 +121,193 @@ function createDefaultPortalConfig() {
         merchant: 'edutech',
         imagePath: 'assets/qris-edutech.png',
         downloadName: 'QRIS_edutech_SiAdmin_Guru.png'
-      }
+      },
+      bosNote: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan Dana BOS.'
     },
+    schoolFacilities: [
+      {
+        title: 'Kustomisasi Identitas Sekolah',
+        desc: 'Kop surat, logo sekolah, dan nama Kepala Sekolah otomatis tampil pada setiap dokumen cetak.'
+      },
+      {
+        title: 'Dashboard Monitoring',
+        desc: 'Akses khusus bagi Kepala Sekolah atau Wakasek Kurikulum untuk melihat rekap kelengkapan administrasi guru.'
+      },
+      {
+        title: 'Bantuan Setup Awal',
+        desc: 'Gratis bantuan input data awal berupa daftar nama guru dan mata pelajaran.'
+      },
+      {
+        title: 'Bimbingan Teknis (Bimtek)',
+        desc: 'Termasuk sesi panduan penggunaan aplikasi bagi dewan guru.'
+      },
+      {
+        title: 'Administrasi Pembayaran BOS',
+        desc: 'Tersedia dokumen pendukung pembayaran berupa kwitansi/invoice resmi untuk kebutuhan pelaporan Dana BOS.'
+      }
+    ],
     packages: [
       {
-        id: 'individu',
-        name: 'Paket Guru Individu',
-        price: 'Rp 99.000',
-        period: 'sekali bayar / aktif selamanya',
-        badge: 'Paling Populer',
-        desc: 'Cocok untuk wali kelas & guru mata pelajaran yang ingin administrasi kelas rapi setiap hari.',
+        id: 'individu_bulanan',
+        category: 'individu',
+        name: 'Paket Bulanan',
+        duration: '1 Bulan',
+        price: 'Rp29.000',
+        period: '/ bulan',
+        badge: '1 Bulan',
+        desc: 'Akses penuh seluruh fitur administrasi kelas. Cocok untuk uji coba atau kebutuhan mendesak (supervisi/akreditasi).',
         features: [
-          'Absensi Harian & Rekap Bulanan otomatis',
+          'Akses penuh seluruh fitur administrasi kelas (HP & Laptop)',
+          'Absensi harian, jurnal mengajar & rekap nilai otomatis',
           'Terhubung langsung ke WhatsApp Orang Tua',
-          'Rekap Nilai Harian, UTS, UAS & Ranking',
-          'Laporan Belajar Siswa siap Cetak PDF A4',
-          'Export & Import Microsoft Excel (.xlsx) 7 Sheet'
+          'Laporan belajar siap cetak PDF A4 & Export Excel (.xlsx)'
         ]
       },
       {
-        id: 'sekolah',
-        name: 'Paket Sekolah (Multi-Guru)',
-        price: 'Rp 450.000',
-        period: 'lisensi 1 sekolah / hingga 30 guru',
-        badge: 'Hemat Sekolah',
-        desc: 'Ideal untuk SD, SMP, SMA/SMK yang ingin menyeragamkan format administrasi seluruh guru.',
+        id: 'individu_semester',
+        category: 'individu',
+        featured: true,
+        name: 'Paket Semester',
+        duration: '6 Bulan',
+        price: 'Rp99.000',
+        period: 'Setara ~Rp16.500/bln',
+        badge: 'Paling Populer • Hemat ~43%',
+        desc: 'Berlaku penuh untuk 1 semester ajaran (Ganjil/Genap). Gratis pembaruan fitur selama masa aktif.',
         features: [
-          'Semua fitur Paket Guru Individu',
-          'Akses hingga 30 akun guru & wali kelas',
-          'Template Kop Sekolah & Logo Instansi resmi',
-          'Pendampingan migrasi data siswa dari Excel',
-          'Pembaruan fitur & bantuan teknis prioritas'
+          'Berlaku penuh untuk 1 semester ajaran (Ganjil/Genap)',
+          'Akses penuh seluruh fitur administrasi kelas (HP & Laptop)',
+          'Absensi, jurnal, rekap nilai, rapor PDF A4 & Excel 7 Sheet',
+          'Gratis pembaruan fitur selama masa aktif'
         ]
       },
       {
-        id: 'custom',
-        name: 'Paket Custom / Yayasan',
-        price: 'Hubungi Kami',
-        period: 'penyesuaian khusus kurikulum & integrasi',
-        badge: 'Khusus Instansi',
-        desc: 'Untuk yayasan pendidikan atau sekolah dengan kebutuhan fitur khusus & integrasi server.',
+        id: 'individu_tahunan',
+        category: 'individu',
+        name: 'Paket Tahunan',
+        duration: '12 Bulan',
+        price: 'Rp179.000',
+        period: 'Setara ~Rp14.900/bln',
+        badge: 'Hemat ~48%',
+        desc: 'Berlaku untuk 2 semester penuh (1 tahun ajaran). Prioritas bantuan teknis dan gratis pembaruan fitur.',
         features: [
-          'Kustomisasi format Rapor & Kurikulum Merdeka',
-          'Integrasi Cloud / Database Sekolah terpusat',
-          'Pelatihan online untuk seluruh dewan guru',
-          'Dukungan teknis khusus via WhatsApp'
+          'Berlaku untuk 2 semester penuh (1 tahun ajaran)',
+          'Akses penuh seluruh fitur administrasi kelas (HP & Laptop)',
+          'Prioritas bantuan teknis via WhatsApp',
+          'Gratis pembaruan fitur selama masa aktif'
+        ]
+      },
+      {
+        id: 'sekolah_kecil_semester',
+        category: 'sekolah',
+        tier: 'Sekolah Kecil',
+        billingCycle: 'semester',
+        capacity: 'Hingga 20 Guru + 1 Admin / Kepsek',
+        name: 'Sekolah Kecil — Per Semester',
+        duration: 'Per Semester (6 Bulan)',
+        price: 'Rp499.000',
+        period: 'Hingga 20 Guru + 1 Admin / Kepsek',
+        badge: 'Lisensi Sekolah • BOS',
+        desc: 'Solusi terpusat bagi Kepala Sekolah dan Wakasek Kurikulum untuk hingga 20 guru selama 1 semester.',
+        features: [
+          'Kapasitas hingga 20 Guru + 1 Admin / Kepala Sekolah',
+          'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
+          'Dashboard Monitoring kelengkapan administrasi guru',
+          'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+        ]
+      },
+      {
+        id: 'sekolah_kecil_tahunan',
+        category: 'sekolah',
+        tier: 'Sekolah Kecil',
+        billingCycle: 'tahun',
+        capacity: 'Hingga 20 Guru + 1 Admin / Kepsek',
+        name: 'Sekolah Kecil — Per Tahun (Hemat)',
+        duration: 'Per Tahun (12 Bulan)',
+        price: 'Rp899.000',
+        period: 'Hingga 20 Guru + 1 Admin / Kepsek',
+        badge: 'Hemat Tahunan • BOS',
+        desc: 'Lisensi tahunan hemat untuk sekolah kecil hingga 20 guru + 1 Admin/Kepsek selama 1 tahun ajaran penuh.',
+        features: [
+          'Kapasitas hingga 20 Guru + 1 Admin / Kepala Sekolah (1 Tahun)',
+          'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
+          'Dashboard Monitoring kelengkapan administrasi guru',
+          'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+        ]
+      },
+      {
+        id: 'sekolah_menengah_semester',
+        category: 'sekolah',
+        tier: 'Sekolah Menengah',
+        billingCycle: 'semester',
+        capacity: 'Hingga 40 Guru + 2 Admin / Kepsek',
+        name: 'Sekolah Menengah — Per Semester',
+        duration: 'Per Semester (6 Bulan)',
+        price: 'Rp899.000',
+        period: 'Hingga 40 Guru + 2 Admin / Kepsek',
+        badge: 'Lisensi Sekolah • BOS',
+        desc: 'Solusi terpusat bagi sekolah menengah hingga 40 guru + 2 Admin/Kepsek selama 1 semester.',
+        features: [
+          'Kapasitas hingga 40 Guru + 2 Admin / Kepala Sekolah',
+          'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
+          'Dashboard Monitoring untuk Kepsek & Wakasek Kurikulum',
+          'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+        ]
+      },
+      {
+        id: 'sekolah_menengah_tahunan',
+        category: 'sekolah',
+        tier: 'Sekolah Menengah',
+        billingCycle: 'tahun',
+        capacity: 'Hingga 40 Guru + 2 Admin / Kepsek',
+        name: 'Sekolah Menengah — Per Tahun (Hemat)',
+        duration: 'Per Tahun (12 Bulan)',
+        price: 'Rp1.599.000',
+        period: 'Hingga 40 Guru + 2 Admin / Kepsek',
+        badge: 'Hemat Tahunan • BOS',
+        desc: 'Lisensi tahunan hemat untuk sekolah menengah hingga 40 guru + 2 Admin/Kepsek selama 1 tahun ajaran.',
+        features: [
+          'Kapasitas hingga 40 Guru + 2 Admin / Kepala Sekolah (1 Tahun)',
+          'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
+          'Dashboard Monitoring untuk Kepsek & Wakasek Kurikulum',
+          'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+        ]
+      },
+      {
+        id: 'sekolah_besar_semester',
+        category: 'sekolah',
+        tier: 'Sekolah Besar',
+        billingCycle: 'semester',
+        capacity: '> 40 Guru (Custom)',
+        name: 'Sekolah Besar — Per Semester',
+        duration: 'Per Semester (6 Bulan)',
+        price: 'Mulai Rp1.399.000',
+        period: '> 40 Guru (Custom)',
+        badge: 'Custom Instansi • BOS',
+        desc: 'Untuk sekolah besar (> 40 guru) atau yayasan dengan penyesuaian kapasitas dan fitur khusus per semester.',
+        features: [
+          'Kapasitas > 40 Guru (Custom) & Multi-Admin / Kepsek',
+          'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
+          'Dashboard Monitoring kelengkapan administrasi seluruh guru',
+          'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
+        ]
+      },
+      {
+        id: 'sekolah_besar_tahunan',
+        category: 'sekolah',
+        tier: 'Sekolah Besar',
+        billingCycle: 'tahun',
+        capacity: '> 40 Guru (Custom)',
+        name: 'Sekolah Besar — Per Tahun (Hemat)',
+        duration: 'Per Tahun (12 Bulan)',
+        price: 'Mulai Rp2.499.000',
+        period: '> 40 Guru (Custom)',
+        badge: 'Custom Tahunan • BOS',
+        desc: 'Lisensi tahunan hemat untuk sekolah besar (> 40 guru) / yayasan dengan dukungan penuh selama 1 tahun ajaran.',
+        features: [
+          'Kapasitas > 40 Guru (Custom) & Multi-Admin / Kepsek (1 Tahun)',
+          'Kustomisasi Kop Surat, Logo & Identitas Sekolah',
+          'Dashboard Monitoring kelengkapan administrasi seluruh guru',
+          'Bantuan Setup Awal, Bimtek & Kwitansi/Invoice resmi Dana BOS'
         ]
       }
     ],
@@ -180,10 +324,16 @@ function loadPortalConfig() {
         const def = createDefaultPortalConfig();
         portalConfig = {
           adminWa: parsed.adminWa || def.adminWa,
+          consultUrl: parsed.consultUrl || def.consultUrl,
+          trialNote: parsed.trialNote || def.trialNote,
           payment: {
             banks: Array.isArray(parsed.payment?.banks) ? parsed.payment.banks : def.payment.banks,
-            qris: { ...def.payment.qris, ...(parsed.payment?.qris || {}) }
+            qris: { ...def.payment.qris, ...(parsed.payment?.qris || {}) },
+            bosNote: parsed.payment?.bosNote || def.payment.bosNote
           },
+          schoolFacilities: Array.isArray(parsed.schoolFacilities) && parsed.schoolFacilities.length > 0
+            ? parsed.schoolFacilities
+            : def.schoolFacilities,
           packages: parsed.packages,
           updatedAt: parsed.updatedAt || def.updatedAt
         };
@@ -293,10 +443,16 @@ async function syncAdminFromCloud(silent = true) {
       const def = createDefaultPortalConfig();
       const mergedCfg = {
         adminWa: cloudConfig.adminWa || def.adminWa,
+        consultUrl: cloudConfig.consultUrl || def.consultUrl,
+        trialNote: cloudConfig.trialNote || def.trialNote,
         payment: {
           banks: Array.isArray(cloudConfig.payment?.banks) ? cloudConfig.payment.banks : def.payment.banks,
-          qris: { ...def.payment.qris, ...(cloudConfig.payment?.qris || {}) }
+          qris: { ...def.payment.qris, ...(cloudConfig.payment?.qris || {}) },
+          bosNote: cloudConfig.payment?.bosNote || def.payment.bosNote
         },
+        schoolFacilities: Array.isArray(cloudConfig.schoolFacilities) && cloudConfig.schoolFacilities.length > 0
+          ? cloudConfig.schoolFacilities
+          : def.schoolFacilities,
         packages: cloudConfig.packages,
         updatedAt: cloudConfig.updatedAt || def.updatedAt
       };
@@ -403,6 +559,7 @@ function getPaymentMethodOptions() {
   if (cfg.payment?.qris?.merchant) {
     opts.push(`Scan QRIS (${cfg.payment.qris.merchant})`);
   }
+  opts.push('Pembayaran Dana BOS (Kwitansi / Invoice Resmi)');
   return opts.length > 0 ? opts : ['Transfer Bank / QRIS'];
 }
 
@@ -686,18 +843,48 @@ function renderOrdersTab(accounts, pendingCount, activeCount, realOrdersCount) {
 /* ============================================================================
    TAB 2: KELOLA BIAYA, PAKET & PEMBAYARAN (SINKRON LANGSUNG KE APLIKASI GURU)
    ============================================================================ */
+function renderPackageAdminCard(pkg, totalCount) {
+  return `
+    <div class="pkg-admin-card">
+      <div class="row-between">
+        <span class="badge ${pkg.featured ? 'badge-success' : (pkg.category === 'sekolah' ? 'badge-indigo' : 'badge-neutral')}">${escapeHtml(pkg.badge || 'Paket')}</span>
+        <div class="row" style="gap:4px;">
+          <button class="btn btn-outline btn-xs" onclick="openPackageModal('${escapeHtml(pkg.id)}')">Edit Detail</button>
+          ${totalCount > 1 ? `<button class="btn btn-danger-soft btn-xs" onclick="deletePackage('${escapeHtml(pkg.id)}')">Hapus</button>` : ''}
+        </div>
+      </div>
+      <div>
+        <div class="font-bold" style="font-size:15px;">${escapeHtml(pkg.name)}</div>
+        ${pkg.duration ? `<div class="text-muted" style="font-size:11.5px;font-weight:600;">Durasi: ${escapeHtml(pkg.duration)}</div>` : ''}
+        <div class="pkg-admin-price">${escapeHtml(pkg.price)}</div>
+        <div class="text-muted" style="font-size:12px;">${escapeHtml(pkg.period)}</div>
+      </div>
+      <p class="text-muted" style="margin:0;font-size:12.5px;">${escapeHtml(pkg.desc)}</p>
+      <ul class="pkg-feature-list">
+        ${(pkg.features || []).map(f => `<li>${escapeHtml(f)}</li>`).join('')}
+      </ul>
+      <form class="quick-price-row" onsubmit="quickUpdatePackagePrice(event, '${escapeHtml(pkg.id)}')">
+        <input id="qp-${escapeHtml(pkg.id)}" class="input input-sm" value="${escapeHtml(pkg.price)}" placeholder="Misal: Rp99.000" required />
+        <button type="submit" class="btn btn-primary btn-sm">Simpan Biaya</button>
+      </form>
+    </div>
+  `;
+}
+
 function renderPricingTab() {
   const packages = portalConfig.packages || [];
+  const individuPkgs = packages.filter(p => (p.category || 'individu') === 'individu');
+  const sekolahPkgs = packages.filter(p => p.category === 'sekolah');
   const banks = portalConfig.payment?.banks || [];
   const qris = portalConfig.payment?.qris || { merchant: 'edutech' };
 
   return `
-    <!-- Daftar Paket & Biaya -->
+    <!-- 1. Paket Guru Individu (Lisensi Personal) -->
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Daftar Paket &amp; Biaya Aplikasi</h2>
-          <p class="card-subtitle">Ubah biaya, nama paket, atau fitur di sini — perubahan langsung muncul di halaman Beranda &amp; Pesan Aplikasi Guru.</p>
+          <h2 class="card-title">1. Paket Guru Individu (Lisensi Personal)</h2>
+          <p class="card-subtitle">Ubah biaya atau rincian di sini — perubahan langsung tampil otomatis di halaman Daftar Harga &amp; Pesan Aplikasi Guru.</p>
         </div>
         <div class="row">
           <button class="btn btn-outline btn-sm" onclick="confirmResetConfigDefault()">Reset Default</button>
@@ -706,31 +893,27 @@ function renderPricingTab() {
       </div>
       <div class="card-body">
         <div class="grid-3">
-          ${packages.map((pkg, idx) => `
-            <div class="pkg-admin-card">
-              <div class="row-between">
-                <span class="badge ${idx === 0 ? 'badge-success' : 'badge-neutral'}">${escapeHtml(pkg.badge || 'Paket')}</span>
-                <div class="row" style="gap:4px;">
-                  <button class="btn btn-outline btn-xs" onclick="openPackageModal('${escapeHtml(pkg.id)}')">Edit Detail</button>
-                  ${packages.length > 1 ? `<button class="btn btn-danger-soft btn-xs" onclick="deletePackage('${escapeHtml(pkg.id)}')">Hapus</button>` : ''}
-                </div>
-              </div>
-              <div>
-                <div class="font-bold" style="font-size:15.5px;">${escapeHtml(pkg.name)}</div>
-                <div class="pkg-admin-price">${escapeHtml(pkg.price)}</div>
-                <div class="text-muted" style="font-size:12px;">${escapeHtml(pkg.period)}</div>
-              </div>
-              <p class="text-muted" style="margin:0;font-size:12.5px;">${escapeHtml(pkg.desc)}</p>
-              <ul class="pkg-feature-list">
-                ${(pkg.features || []).map(f => `<li>${escapeHtml(f)}</li>`).join('')}
-              </ul>
-              <form class="quick-price-row" onsubmit="quickUpdatePackagePrice(event, '${escapeHtml(pkg.id)}')">
-                <input id="qp-${escapeHtml(pkg.id)}" class="input input-sm" value="${escapeHtml(pkg.price)}" placeholder="Misal: Rp 125.000" required />
-                <button type="submit" class="btn btn-primary btn-sm">Simpan Biaya</button>
-              </form>
-            </div>
-          `).join('')}
+          ${individuPkgs.map(pkg => renderPackageAdminCard(pkg, packages.length)).join('')}
         </div>
+      </div>
+    </div>
+
+    <!-- 2. Paket Sekolah (Lisensi Instansi / Dana BOS) -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">2. Paket Sekolah (Lisensi Instansi / Dana BOS)</h2>
+          <p class="card-subtitle">Kategori Sekolah Kecil, Menengah, dan Besar — Per Semester maupun Per Tahun (Hemat) + Fasilitas Khusus &amp; Kwitansi BOS.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        ${sekolahPkgs.length === 0 ? `
+          <div class="text-muted" style="text-align:center;padding:20px;">Belum ada paket sekolah. Klik "+ Tambah Paket Baru" untuk menambah.</div>
+        ` : `
+          <div class="grid-3">
+            ${sekolahPkgs.map(pkg => renderPackageAdminCard(pkg, packages.length)).join('')}
+          </div>
+        `}
       </div>
     </div>
 
@@ -740,7 +923,7 @@ function renderPricingTab() {
         <div class="card-header">
           <div>
             <h2 class="card-title">Rekening Bank Tujuan</h2>
-            <p class="card-subtitle">Tampil otomatis di halaman Pesan Aplikasi Guru</p>
+            <p class="card-subtitle">Tampil otomatis di halaman Pesan Aplikasi Guru (termasuk dukungan pembayaran Dana BOS)</p>
           </div>
           <button class="btn btn-primary btn-sm" onclick="openBankModal()">+ Tambah Rekening</button>
         </div>
@@ -765,8 +948,8 @@ function renderPricingTab() {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">QRIS &amp; Nomor WhatsApp Admin</h2>
-            <p class="card-subtitle">Digunakan saat guru menekan "Konfirmasi via WA Admin"</p>
+            <h2 class="card-title">QRIS, Coba Gratis &amp; Nomor WhatsApp Admin</h2>
+            <p class="card-subtitle">Digunakan saat guru/sekolah menekan "Konfirmasi via WA Admin"</p>
           </div>
         </div>
         <div class="card-body">
@@ -779,6 +962,10 @@ function renderPricingTab() {
             <div class="form-group">
               <label class="form-label" for="cfg-qris-merchant">Nama Merchant QRIS *</label>
               <input id="cfg-qris-merchant" class="input" required value="${escapeHtml(qris.merchant || 'edutech')}" placeholder="Contoh: edutech" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfg-bos-note">Keterangan Pembayaran Dana BOS</label>
+              <input id="cfg-bos-note" class="input" value="${escapeHtml(portalConfig.payment?.bosNote || '')}" placeholder="Tersedia kwitansi/invoice resmi untuk pelaporan Dana BOS." />
             </div>
             <div>
               <button type="submit" class="btn btn-primary">Simpan &amp; Terapkan ke Aplikasi Guru</button>
@@ -815,21 +1002,32 @@ function openPackageModal(pkgId = null) {
     title: isEdit ? `Edit Paket — ${pkg.name}` : 'Tambah Paket Baru',
     bodyHtml: `
       <form id="pkg-form" class="form-grid" onsubmit="savePackageForm(event, '${isEdit ? escapeHtml(pkg.id) : ''}')">
+        <div class="form-group">
+          <label class="form-label">Kategori Paket *</label>
+          <select id="pkg-category" class="select">
+            <option value="individu" ${(!pkg || (pkg.category || 'individu') === 'individu') ? 'selected' : ''}>1. Paket Guru Individu (Personal)</option>
+            <option value="sekolah" ${(pkg && pkg.category === 'sekolah') ? 'selected' : ''}>2. Paket Sekolah (Instansi / BOS)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Durasi / Siklus *</label>
+          <input id="pkg-duration" class="input" required value="${escapeHtml(pkg ? (pkg.duration || '') : '6 Bulan')}" placeholder="Contoh: 6 Bulan / Per Semester" />
+        </div>
         <div class="form-group full">
           <label class="form-label">Nama Paket *</label>
-          <input id="pkg-name" class="input" required value="${escapeHtml(pkg ? pkg.name : '')}" placeholder="Contoh: Paket Guru Individu" />
+          <input id="pkg-name" class="input" required value="${escapeHtml(pkg ? pkg.name : '')}" placeholder="Contoh: Paket Semester / Sekolah Kecil — Per Semester" />
         </div>
         <div class="form-group">
           <label class="form-label">Biaya / Harga *</label>
-          <input id="pkg-price" class="input" required value="${escapeHtml(pkg ? pkg.price : 'Rp 99.000')}" placeholder="Contoh: Rp 125.000" />
+          <input id="pkg-price" class="input" required value="${escapeHtml(pkg ? pkg.price : 'Rp99.000')}" placeholder="Contoh: Rp99.000" />
         </div>
         <div class="form-group">
           <label class="form-label">Label / Badge</label>
-          <input id="pkg-badge" class="input" value="${escapeHtml(pkg ? pkg.badge : 'Paket Pilihan')}" placeholder="Contoh: Paling Populer" />
+          <input id="pkg-badge" class="input" value="${escapeHtml(pkg ? pkg.badge : 'Paket Pilihan')}" placeholder="Contoh: Paling Populer • Hemat ~43%" />
         </div>
         <div class="form-group full">
-          <label class="form-label">Keterangan Periode / Lisensi *</label>
-          <input id="pkg-period" class="input" required value="${escapeHtml(pkg ? pkg.period : 'sekali bayar / aktif selamanya')}" placeholder="Contoh: sekali bayar / aktif selamanya" />
+          <label class="form-label">Keterangan Periode / Kapasitas Akun *</label>
+          <input id="pkg-period" class="input" required value="${escapeHtml(pkg ? pkg.period : 'Setara ~Rp16.500/bln')}" placeholder="Contoh: Setara ~Rp16.500/bln atau Hingga 20 Guru + 1 Admin / Kepsek" />
         </div>
         <div class="form-group full">
           <label class="form-label">Deskripsi Singkat</label>
@@ -851,6 +1049,8 @@ function openPackageModal(pkgId = null) {
 function savePackageForm(e, pkgId) {
   e.preventDefault();
   loadPortalConfig();
+  const category = document.getElementById('pkg-category').value || 'individu';
+  const duration = document.getElementById('pkg-duration').value.trim();
   const name = document.getElementById('pkg-name').value.trim();
   const price = document.getElementById('pkg-price').value.trim();
   const badge = document.getElementById('pkg-badge').value.trim() || 'Paket';
@@ -864,16 +1064,22 @@ function savePackageForm(e, pkgId) {
   if (pkgId) {
     const pkg = portalConfig.packages.find(p => p.id === pkgId);
     if (pkg) {
+      pkg.category = category;
+      pkg.duration = duration;
       pkg.name = name;
       pkg.price = price;
       pkg.badge = badge;
       pkg.period = period;
+      if (category === 'sekolah' && !pkg.capacity) pkg.capacity = period;
       pkg.desc = desc;
       pkg.features = features;
     }
   } else {
     portalConfig.packages.push({
       id: generateId('pkg'),
+      category,
+      duration,
+      capacity: category === 'sekolah' ? period : undefined,
       name,
       price,
       badge,
@@ -992,9 +1198,11 @@ function savePaymentGeneralSettings(e) {
   const rawWa = document.getElementById('cfg-admin-wa').value.trim();
   const normWa = normalizeWaNumber(rawWa) || rawWa;
   const merchant = document.getElementById('cfg-qris-merchant').value.trim() || 'edutech';
+  const bosNote = document.getElementById('cfg-bos-note')?.value.trim() || createDefaultPortalConfig().payment.bosNote;
 
   portalConfig.adminWa = normWa;
   portalConfig.payment = portalConfig.payment || createDefaultPortalConfig().payment;
+  portalConfig.payment.bosNote = bosNote;
   portalConfig.payment.qris = {
     ...createDefaultPortalConfig().payment.qris,
     ...(portalConfig.payment.qris || {}),
@@ -1002,7 +1210,7 @@ function savePaymentGeneralSettings(e) {
   };
 
   savePortalConfig(true);
-  showToast('Pengaturan WA Admin & QRIS berhasil diterapkan ke Aplikasi Guru!', 'success');
+  showToast('Pengaturan WA Admin, QRIS & Dana BOS berhasil diterapkan ke Aplikasi Guru!', 'success');
   renderApp();
 }
 
