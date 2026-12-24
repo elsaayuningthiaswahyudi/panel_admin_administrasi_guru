@@ -1,19 +1,29 @@
 /* ============================================================================
-   admin.js — Panel Admin Terpisah untuk Aktivasi Pesanan & Akun SiAdmin Guru
+   admin.js — Panel Admin Terpisah untuk Aktivasi Pesanan, Biaya & Sinkronisasi
    ============================================================================ */
 
 const PORTAL_STORAGE_KEY = 'siadmin_portal_accounts_v1';
+const PORTAL_CONFIG_KEY = 'siadmin_portal_config_v1';
 const ADMIN_CRED_KEY = 'siadmin_admin_credentials_v1';
 const ADMIN_SESSION_KEY = 'siadmin_admin_logged_in_v1';
+const SYNC_CHANNEL_NAME = 'siadmin_realtime_sync_v1';
 
 const DEFAULT_ADMIN_CREDS = {
   username: 'admin',
   password: 'admin2026'
 };
 
+const syncChannel = typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel(SYNC_CHANNEL_NAME)
+  : null;
+
 let portalDb = null;
+let portalConfig = null;
+let activeAdminTab = 'orders'; // 'orders' | 'pricing'
 let filterStatus = 'ALL'; // ALL | PENDING | ACTIVE
 let searchQuery = '';
+let lastKnownAccountsRaw = '';
+let lastKnownConfigRaw = '';
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -62,6 +72,22 @@ function generateId(prefix = 'acc') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function isSameOriginSyncReady() {
+  return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+}
+
+function broadcastSync(type, detail = {}) {
+  if (!syncChannel) return;
+  try {
+    syncChannel.postMessage({
+      source: 'panel-admin',
+      type,
+      detail,
+      ts: Date.now()
+    });
+  } catch (e) {}
+}
+
 /* Kredensial Admin */
 function getAdminCreds() {
   try {
@@ -80,6 +106,228 @@ function setAdminLoggedIn(val) {
   else sessionStorage.removeItem(ADMIN_SESSION_KEY);
 }
 
+/* Konfigurasi Paket, Biaya & Pembayaran (Berbagi key dengan Aplikasi Utama Guru) */
+function createDefaultPortalConfig() {
+  return {
+    adminWa: '6281234567890',
+    payment: {
+      banks: [
+        { id: 'bri', bank: 'Bank BRI', number: '356101021986505', holder: 'ELSA AYUNINGTHIAS WAHYUDI' },
+        { id: 'bsi', bank: 'Bank BSI', number: '7380851638', holder: 'ELSA AYUNINGTHIAS WAHYUDI' }
+      ],
+      qris: {
+        merchant: 'edutech',
+        imagePath: 'assets/qris-edutech.png',
+        downloadName: 'QRIS_edutech_SiAdmin_Guru.png'
+      }
+    },
+    packages: [
+      {
+        id: 'individu',
+        name: 'Paket Guru Individu',
+        price: 'Rp 99.000',
+        period: 'sekali bayar / aktif selamanya',
+        badge: 'Paling Populer',
+        desc: 'Cocok untuk wali kelas & guru mata pelajaran yang ingin administrasi kelas rapi setiap hari.',
+        features: [
+          'Absensi Harian & Rekap Bulanan otomatis',
+          'Terhubung langsung ke WhatsApp Orang Tua',
+          'Rekap Nilai Harian, UTS, UAS & Ranking',
+          'Laporan Belajar Siswa siap Cetak PDF A4',
+          'Export & Import Microsoft Excel (.xlsx) 7 Sheet'
+        ]
+      },
+      {
+        id: 'sekolah',
+        name: 'Paket Sekolah (Multi-Guru)',
+        price: 'Rp 450.000',
+        period: 'lisensi 1 sekolah / hingga 30 guru',
+        badge: 'Hemat Sekolah',
+        desc: 'Ideal untuk SD, SMP, SMA/SMK yang ingin menyeragamkan format administrasi seluruh guru.',
+        features: [
+          'Semua fitur Paket Guru Individu',
+          'Akses hingga 30 akun guru & wali kelas',
+          'Template Kop Sekolah & Logo Instansi resmi',
+          'Pendampingan migrasi data siswa dari Excel',
+          'Pembaruan fitur & bantuan teknis prioritas'
+        ]
+      },
+      {
+        id: 'custom',
+        name: 'Paket Custom / Yayasan',
+        price: 'Hubungi Kami',
+        period: 'penyesuaian khusus kurikulum & integrasi',
+        badge: 'Khusus Instansi',
+        desc: 'Untuk yayasan pendidikan atau sekolah dengan kebutuhan fitur khusus & integrasi server.',
+        features: [
+          'Kustomisasi format Rapor & Kurikulum Merdeka',
+          'Integrasi Cloud / Database Sekolah terpusat',
+          'Pelatihan online untuk seluruh dewan guru',
+          'Dukungan teknis khusus via WhatsApp'
+        ]
+      }
+    ],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function loadPortalConfig() {
+  try {
+    const raw = localStorage.getItem(PORTAL_CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.packages) && parsed.packages.length > 0) {
+        const def = createDefaultPortalConfig();
+        portalConfig = {
+          adminWa: parsed.adminWa || def.adminWa,
+          payment: {
+            banks: Array.isArray(parsed.payment?.banks) ? parsed.payment.banks : def.payment.banks,
+            qris: { ...def.payment.qris, ...(parsed.payment?.qris || {}) }
+          },
+          packages: parsed.packages,
+          updatedAt: parsed.updatedAt || def.updatedAt
+        };
+        lastKnownConfigRaw = raw;
+        return portalConfig;
+      }
+    }
+  } catch (e) {
+    console.warn('Gagal membaca portalConfig:', e);
+  }
+  portalConfig = createDefaultPortalConfig();
+  savePortalConfig(false);
+  return portalConfig;
+}
+
+function savePortalConfig(notify = true) {
+  portalConfig.updatedAt = new Date().toISOString();
+  const raw = JSON.stringify(portalConfig);
+  localStorage.setItem(PORTAL_CONFIG_KEY, raw);
+  lastKnownConfigRaw = raw;
+  if (notify) {
+    broadcastSync('config_updated', { updatedAt: portalConfig.updatedAt });
+    pushConfigToCloud();
+  }
+}
+
+function isCloudConfigured() {
+  return Boolean(window.SiAdminCloud && window.SiAdminCloud.isConfigured());
+}
+
+async function pushConfigToCloud() {
+  if (!isCloudConfigured()) return;
+  try {
+    await window.SiAdminCloud.savePortalConfig(portalConfig);
+  } catch (err) {
+    console.warn('Gagal kirim konfigurasi ke cloud:', err);
+    showToast(`Cloud Sync: gagal kirim biaya ke server (${err.message}).`, 'error');
+  }
+}
+
+async function pushAccountToCloud(acc) {
+  if (!isCloudConfigured() || !acc) return;
+  try {
+    await window.SiAdminCloud.upsertAccount(acc);
+  } catch (err) {
+    console.warn('Gagal kirim akun ke cloud:', err);
+    showToast(`Cloud Sync: gagal simpan akun ke server (${err.message}).`, 'error');
+  }
+}
+
+async function deleteAccountFromCloud(accId) {
+  if (!isCloudConfigured() || !accId) return;
+  try {
+    await window.SiAdminCloud.deleteAccount(accId);
+  } catch (err) {
+    console.warn('Gagal hapus akun di cloud:', err);
+    showToast(`Cloud Sync: gagal hapus di server (${err.message}).`, 'error');
+  }
+}
+
+let cloudSyncBusy = false;
+async function syncAdminFromCloud(silent = true) {
+  if (!isCloudConfigured() || cloudSyncBusy) return false;
+  cloudSyncBusy = true;
+  try {
+    const [cloudAccounts, cloudConfig] = await Promise.all([
+      window.SiAdminCloud.fetchAllAccounts(),
+      window.SiAdminCloud.fetchPortalConfig()
+    ]);
+
+    let changed = false;
+    const prevIds = new Set((portalDb?.accounts || []).map(a => a.id));
+    const prevRawAcc = lastKnownAccountsRaw;
+    const prevRawCfg = lastKnownConfigRaw;
+
+    if (Array.isArray(cloudAccounts) && cloudAccounts.length > 0) {
+      portalDb = {
+        accounts: cloudAccounts,
+        orders: cloudAccounts.map(a => ({
+          orderCode: a.orderCode,
+          teacherName: a.teacherName,
+          schoolName: a.schoolName,
+          schoolLevel: a.schoolLevel,
+          email: a.email,
+          phone: a.phone,
+          packageName: a.packageName,
+          packagePrice: a.packagePrice,
+          paymentMethod: a.paymentMethod,
+          notes: a.notes,
+          status: a.status === 'Aktif' ? 'Aktif & Terverifikasi' : a.status,
+          createdAt: a.createdAt
+        }))
+      };
+      const newRawAcc = JSON.stringify(portalDb);
+      if (newRawAcc !== prevRawAcc) {
+        localStorage.setItem(PORTAL_STORAGE_KEY, newRawAcc);
+        lastKnownAccountsRaw = newRawAcc;
+        changed = true;
+        const newOnes = cloudAccounts.filter(a => !prevIds.has(a.id));
+        if (newOnes.length > 0 && prevIds.size > 0) {
+          showToast(`Pesanan baru masuk dari ${newOnes[0].teacherName} (${newOnes[0].orderCode})!`, 'success');
+        }
+      }
+    }
+
+    if (cloudConfig && Array.isArray(cloudConfig.packages) && cloudConfig.packages.length > 0) {
+      const def = createDefaultPortalConfig();
+      const mergedCfg = {
+        adminWa: cloudConfig.adminWa || def.adminWa,
+        payment: {
+          banks: Array.isArray(cloudConfig.payment?.banks) ? cloudConfig.payment.banks : def.payment.banks,
+          qris: { ...def.payment.qris, ...(cloudConfig.payment?.qris || {}) }
+        },
+        packages: cloudConfig.packages,
+        updatedAt: cloudConfig.updatedAt || def.updatedAt
+      };
+      const newRawCfg = JSON.stringify(mergedCfg);
+      if (newRawCfg !== prevRawCfg) {
+        portalConfig = mergedCfg;
+        localStorage.setItem(PORTAL_CONFIG_KEY, newRawCfg);
+        lastKnownConfigRaw = newRawCfg;
+        changed = true;
+      }
+    }
+
+    const modalOpen = !document.getElementById('modal-overlay')?.classList.contains('hidden');
+    if (changed && isAdminLoggedIn() && !modalOpen) {
+      renderApp();
+    } else if (!silent) {
+      showToast('Data berhasil disinkronkan dari Cloud Supabase.', 'success');
+      if (isAdminLoggedIn() && !modalOpen) renderApp();
+    }
+    return true;
+  } catch (err) {
+    console.warn('Cloud sync error:', err);
+    if (!silent) {
+      showToast(`Gagal sinkron Cloud: ${err.message}`, 'error');
+    }
+    return false;
+  } finally {
+    cloudSyncBusy = false;
+  }
+}
+
 /* Database Pesanan & Akun (Berbagi key yang sama dengan Aplikasi Utama Guru) */
 function createDefaultPortalDb() {
   return {
@@ -96,6 +344,7 @@ function createDefaultPortalDb() {
         password: '123456',
         packageId: 'individu',
         packageName: 'Paket Guru Individu',
+        packagePrice: 'Rp 99.000',
         paymentMethod: 'Akun Demo',
         status: 'Aktif',
         includeDemoData: true,
@@ -111,6 +360,7 @@ function createDefaultPortalDb() {
         email: 'guru@siadmin.id',
         phone: '081234567890',
         packageName: 'Paket Guru Individu',
+        packagePrice: 'Rp 99.000',
         paymentMethod: 'Akun Demo',
         status: 'Aktif & Terverifikasi',
         createdAt: getTodayISO()
@@ -126,6 +376,7 @@ function loadPortalDb() {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.accounts)) {
         portalDb = parsed;
+        lastKnownAccountsRaw = raw;
         return portalDb;
       }
     }
@@ -133,12 +384,33 @@ function loadPortalDb() {
     console.warn(e);
   }
   portalDb = createDefaultPortalDb();
-  savePortalDb();
+  savePortalDb(false);
   return portalDb;
 }
 
-function savePortalDb() {
-  localStorage.setItem(PORTAL_STORAGE_KEY, JSON.stringify(portalDb));
+function savePortalDb(notify = true) {
+  const raw = JSON.stringify(portalDb);
+  localStorage.setItem(PORTAL_STORAGE_KEY, raw);
+  lastKnownAccountsRaw = raw;
+  if (notify) {
+    broadcastSync('accounts_updated', { count: portalDb.accounts.length });
+  }
+}
+
+function getPaymentMethodOptions() {
+  const cfg = portalConfig || loadPortalConfig();
+  const opts = (cfg.payment?.banks || []).map(b => `Transfer ${b.bank} (${b.number})`);
+  if (cfg.payment?.qris?.merchant) {
+    opts.push(`Scan QRIS (${cfg.payment.qris.merchant})`);
+  }
+  return opts.length > 0 ? opts : ['Transfer Bank / QRIS'];
+}
+
+function resolveAccountPrice(acc) {
+  if (acc.packagePrice) return acc.packagePrice;
+  const cfg = portalConfig || loadPortalConfig();
+  const pkg = cfg.packages.find(p => p.id === acc.packageId || p.name === acc.packageName);
+  return pkg ? pkg.price : '-';
 }
 
 /* UI Helpers */
@@ -149,7 +421,7 @@ function showToast(msg, type = 'info') {
   el.className = `toast ${type}`;
   el.textContent = msg;
   c.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), 3500);
 }
 
 function openModal({ title, bodyHtml, footerHtml }) {
@@ -167,6 +439,11 @@ function handleModalBackdrop(e) {
   if (e.target && e.target.id === 'modal-overlay') closeModal();
 }
 
+function switchAdminTab(tab) {
+  activeAdminTab = tab;
+  renderApp();
+}
+
 /* Render Utama */
 function renderApp() {
   const root = document.getElementById('admin-root');
@@ -179,7 +456,7 @@ function renderApp() {
           <div class="login-head">
             <span class="badge badge-indigo">Panel Admin Terpisah</span>
             <h1>Admin SiAdmin Guru</h1>
-            <p>Verifikasi pembayaran BRI / BSI / QRIS dan aktifkan akun guru yang memesan aplikasi.</p>
+            <p>Verifikasi pembayaran BRI / BSI / QRIS, kelola biaya paket, dan aktifkan akun guru secara real-time.</p>
           </div>
           <div class="login-body">
             <form class="stack" style="gap:14px;" onsubmit="handleAdminLogin(event)">
@@ -202,21 +479,14 @@ function renderApp() {
   }
 
   loadPortalDb();
+  loadPortalConfig();
+
   const accounts = portalDb.accounts || [];
   const pendingCount = accounts.filter(a => a.status !== 'Aktif').length;
   const activeCount = accounts.filter(a => a.status === 'Aktif').length;
   const realOrdersCount = accounts.filter(a => a.id !== 'acc_demo').length;
-
-  const q = searchQuery.toLowerCase().trim();
-  const filtered = accounts.filter(a => {
-    if (filterStatus === 'PENDING' && a.status === 'Aktif') return false;
-    if (filterStatus === 'ACTIVE' && a.status !== 'Aktif') return false;
-    if (q) {
-      const hay = `${a.orderCode} ${a.teacherName} ${a.schoolName} ${a.email} ${a.phone} ${a.packageName} ${a.paymentMethod}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const syncReady = isSameOriginSyncReady();
+  const cloudReady = isCloudConfigured();
 
   root.innerHTML = `
     <header class="admin-navbar">
@@ -225,11 +495,16 @@ function renderApp() {
           <div class="brand-icon">A</div>
           <div>
             <div class="brand-title">Panel Admin — SiAdmin Guru</div>
-            <div class="brand-sub">Verifikasi Pembayaran &amp; Aktivasi Akun Pemesan</div>
+            <div class="brand-sub">Aktivasi Pembeli, Kelola Biaya Paket &amp; Sinkronisasi 2 Arah</div>
           </div>
         </div>
         <div class="row">
-          <button class="btn btn-light btn-sm" onclick="refreshFromStorage()">↻ Segarkan Pesanan</button>
+          <button class="sync-pill ${cloudReady || syncReady ? 'live' : 'warn'}" style="cursor:pointer;" onclick="openCloudSyncModal()" title="Klik untuk atur sinkronisasi online antar perangkat (Supabase)">
+            <span class="sync-dot"></span>
+            ${cloudReady ? 'Cloud Online Aktif (Antar Perangkat)' : (syncReady ? 'Sinkron Lokal Aktif • Atur Cloud' : 'Belum Sinkron • Atur Cloud')}
+          </button>
+          <a href="../aplikasi-administrasi-guru/" target="_blank" rel="noopener" class="btn btn-light btn-sm" style="text-decoration:none;">↗ Buka Aplikasi Guru</a>
+          <button class="btn btn-light btn-sm" onclick="refreshFromStorage()">↻ Segarkan</button>
           <button class="btn btn-light btn-sm" onclick="openAdminSettingsModal()">⚙ Sandi Admin</button>
           <button class="btn btn-danger-soft btn-sm" onclick="handleAdminLogout()">Keluar</button>
         </div>
@@ -238,123 +513,516 @@ function renderApp() {
 
     <main class="main-content">
       <div class="container stack">
-        <div class="alert alert-info">
-          <strong>Info Sinkronisasi:</strong> Jalankan folder induk melalui server lokal agar pesanan dari <code>aplikasi-administrasi-guru</code> langsung masuk ke sini secara otomatis. Anda juga dapat menambah akun guru manual, mengekspor ke Excel, atau backup/restore JSON.
-        </div>
-
-        <!-- KPI -->
-        <div class="grid-4">
-          <div class="stat-card">
-            <div class="stat-label">Menunggu Aktivasi</div>
-            <div class="stat-value" style="color:var(--warning);">${pendingCount}</div>
-            <div class="stat-desc">Perlu verifikasi transfer / QRIS</div>
+        ${cloudReady ? `
+          <div class="alert alert-success">
+            <strong>Sinkronisasi Cloud Online Aktif (Supabase):</strong> Pesanan &amp; pembaruan profil guru dari HP/laptop manapun <strong>otomatis masuk ke Panel Admin</strong>, dan setiap aktivasi/perbaikan biaya/profil dari Admin <strong>langsung tampil di Aplikasi Guru</strong>.
           </div>
-          <div class="stat-card">
-            <div class="stat-label">Akun Aktif</div>
-            <div class="stat-value" style="color:var(--success);">${activeCount}</div>
-            <div class="stat-desc">Sudah bisa masuk aplikasi guru</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Total Pesanan Guru</div>
-            <div class="stat-value">${realOrdersCount}</div>
-            <div class="stat-desc">Di luar akun demo bawaan</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Total Akun Terdaftar</div>
-            <div class="stat-value">${accounts.length}</div>
-            <div class="stat-desc">Semua status</div>
-          </div>
-        </div>
-
-        <!-- Tabel Pesanan -->
-        <div class="card">
-          <div class="card-header">
+        ` : (syncReady ? `
+          <div class="alert alert-info" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <div>
-              <h2 class="card-title">Daftar Pesanan &amp; Akun Guru</h2>
-              <p class="card-subtitle">Menampilkan ${filtered.length} dari ${accounts.length} akun</p>
+              <strong>Mode Sinkron Lokal Aktif:</strong> Sudah sinkron otomatis di browser ini. Untuk sinkron <strong>online antar perangkat berbeda (HP Guru ↔ Laptop Admin / Vercel / GitHub Pages)</strong>, klik tombol <strong>Atur Cloud Sync</strong>.
             </div>
-            <div class="row">
-              <button class="btn btn-outline btn-sm" onclick="exportBackupJson()">Backup JSON</button>
-              <button class="btn btn-outline btn-sm" onclick="document.getElementById('import-json-input').click()">Import JSON</button>
-              <input id="import-json-input" type="file" accept=".json" style="display:none;" onchange="importBackupJson(event)" />
-              <button class="btn btn-excel btn-sm" onclick="exportOrdersExcel()">Export Excel (.xlsx)</button>
-              <button class="btn btn-primary btn-sm" onclick="openAddManualAccountModal()">+ Tambah Akun Guru</button>
-            </div>
+            <button class="btn btn-primary btn-xs" onclick="openCloudSyncModal()">☁️ Atur Cloud Sync (Gratis)</button>
           </div>
-
-          <div class="card-body">
-            <div class="row-between" style="margin-bottom:14px;">
-              <div class="row" style="flex:1;min-width:220px;">
-                <input class="input input-sm" style="max-width:320px;" placeholder="Cari nama guru, sekolah, kode pesanan, email, WA..." value="${escapeHtml(searchQuery)}" oninput="searchQuery=this.value; renderApp();" />
-                <select class="select select-sm" style="width:auto;" onchange="filterStatus=this.value; renderApp();">
-                  <option value="ALL" ${filterStatus === 'ALL' ? 'selected' : ''}>Semua Status</option>
-                  <option value="PENDING" ${filterStatus === 'PENDING' ? 'selected' : ''}>Menunggu Aktivasi</option>
-                  <option value="ACTIVE" ${filterStatus === 'ACTIVE' ? 'selected' : ''}>Sudah Aktif</option>
-                </select>
-              </div>
+        ` : `
+          <div class="alert alert-warning" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <strong>Perhatian — Agar Sinkron Otomatis:</strong> Sambungkan <strong>Cloud Sync (Supabase)</strong> agar sinkron online antar perangkat, atau jalankan server lokal (<code>cd ~/Downloads &amp;&amp; python3 -m http.server 8788</code>).
             </div>
-
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Kode &amp; Tanggal</th>
-                    <th>Nama Guru &amp; Sekolah</th>
-                    <th>Email &amp; WhatsApp</th>
-                    <th>Paket &amp; Pembayaran</th>
-                    <th>Status</th>
-                    <th class="text-right">Aksi Admin</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${filtered.length === 0 ? `
-                    <tr><td colspan="6" style="text-align:center;padding:30px;color:var(--text-light);">Tidak ada data pesanan yang cocok.</td></tr>
-                  ` : filtered.map(acc => {
-                    const isActive = acc.status === 'Aktif';
-                    const isDemo = acc.id === 'acc_demo';
-                    return `
-                      <tr>
-                        <td>
-                          <code class="code-pill">${escapeHtml(acc.orderCode)}</code>
-                          <div class="text-muted" style="font-size:11.5px;margin-top:3px;">${escapeHtml(acc.createdAt || '-')}</div>
-                        </td>
-                        <td>
-                          <div class="font-bold">${escapeHtml(acc.teacherName)} ${isDemo ? '<span class="badge badge-neutral">Demo</span>' : ''}</div>
-                          <div class="text-muted" style="font-size:12px;">${escapeHtml(acc.schoolName)} • ${escapeHtml(acc.schoolLevel || '-')}</div>
-                          ${acc.notes ? `<div class="text-muted" style="font-size:11.5px;font-style:italic;">Catatan: ${escapeHtml(acc.notes)}</div>` : ''}
-                        </td>
-                        <td style="font-size:12.5px;">
-                          <div>${escapeHtml(acc.email)}</div>
-                          <div class="font-mono text-muted">${escapeHtml(formatWaDisplay(acc.phone))}</div>
-                        </td>
-                        <td style="font-size:12.5px;">
-                          <div class="font-bold">${escapeHtml(acc.packageName || '-')}</div>
-                          <div class="text-muted">${escapeHtml(acc.paymentMethod || '-')}</div>
-                        </td>
-                        <td>
-                          <span class="badge ${isActive ? 'badge-success' : 'badge-warning'}">${escapeHtml(acc.status)}</span>
-                        </td>
-                        <td class="text-right" style="white-space:nowrap;">
-                          ${isActive ? `
-                            ${!isDemo ? `<button class="btn btn-outline btn-xs" onclick="setAccountStatus('${acc.id}', 'Menunggu Aktivasi')">Nonaktifkan</button>` : ''}
-                            <button class="btn btn-wa-soft btn-xs" onclick="notifyTeacherActiveWa('${acc.id}')">Kirim WA Aktif</button>
-                          ` : `
-                            <button class="btn btn-primary btn-xs" onclick="setAccountStatus('${acc.id}', 'Aktif')">✓ Aktifkan Akun</button>
-                          `}
-                          ${!isDemo ? `<button class="btn btn-outline btn-xs" onclick="openEditAccountModal('${acc.id}')">Edit</button>` : ''}
-                          ${!isDemo ? `<button class="btn btn-danger-soft btn-xs" onclick="deleteAccount('${acc.id}')">Hapus</button>` : ''}
-                        </td>
-                      </tr>
-                    `;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
+            <button class="btn btn-primary btn-xs" onclick="openCloudSyncModal()">☁️ Atur Cloud Sync</button>
           </div>
+        `)}
+
+        <!-- Tab Switcher -->
+        <div class="admin-tabs">
+          <button class="admin-tab ${activeAdminTab === 'orders' ? 'active' : ''}" onclick="switchAdminTab('orders')">
+            Pesanan &amp; Aktivasi Pembeli
+            ${pendingCount > 0 ? `<span class="badge badge-warning">${pendingCount} Baru</span>` : `<span class="badge badge-neutral">${accounts.length}</span>`}
+          </button>
+          <button class="admin-tab ${activeAdminTab === 'pricing' ? 'active' : ''}" onclick="switchAdminTab('pricing')">
+            Kelola Biaya, Paket &amp; Pembayaran
+            <span class="badge ${activeAdminTab === 'pricing' ? 'badge-neutral' : 'badge-indigo'}">${portalConfig.packages.length} Paket</span>
+          </button>
         </div>
+
+        ${activeAdminTab === 'orders'
+          ? renderOrdersTab(accounts, pendingCount, activeCount, realOrdersCount)
+          : renderPricingTab()}
       </div>
     </main>
   `;
+}
+
+/* ============================================================================
+   TAB 1: PESANAN & AKTIVASI PEMBELI
+   ============================================================================ */
+function renderOrdersTab(accounts, pendingCount, activeCount, realOrdersCount) {
+  const q = searchQuery.toLowerCase().trim();
+  const filtered = accounts.filter(a => {
+    if (filterStatus === 'PENDING' && a.status === 'Aktif') return false;
+    if (filterStatus === 'ACTIVE' && a.status !== 'Aktif') return false;
+    if (q) {
+      const hay = `${a.orderCode} ${a.teacherName} ${a.schoolName} ${a.email} ${a.phone} ${a.packageName} ${a.packagePrice || ''} ${a.paymentMethod}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  return `
+    <!-- KPI -->
+    <div class="grid-4">
+      <div class="stat-card">
+        <div class="stat-label">Menunggu Aktivasi</div>
+        <div class="stat-value" style="color:var(--warning);">${pendingCount}</div>
+        <div class="stat-desc">Perlu verifikasi transfer / QRIS</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Akun Aktif</div>
+        <div class="stat-value" style="color:var(--success);">${activeCount}</div>
+        <div class="stat-desc">Sudah bisa masuk aplikasi guru</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Pesanan Guru</div>
+        <div class="stat-value">${realOrdersCount}</div>
+        <div class="stat-desc">Di luar akun demo bawaan</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Akun Terdaftar</div>
+        <div class="stat-value">${accounts.length}</div>
+        <div class="stat-desc">Semua status</div>
+      </div>
+    </div>
+
+    <!-- Tabel Pesanan -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Daftar Pesanan &amp; Akun Guru</h2>
+          <p class="card-subtitle">Menampilkan ${filtered.length} dari ${accounts.length} akun • Pembaruan masuk otomatis dari Aplikasi Guru</p>
+        </div>
+        <div class="row">
+          <button class="btn btn-outline btn-sm" onclick="exportBackupJson()">Backup JSON</button>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('import-json-input').click()">Import JSON</button>
+          <input id="import-json-input" type="file" accept=".json" style="display:none;" onchange="importBackupJson(event)" />
+          <button class="btn btn-excel btn-sm" onclick="exportOrdersExcel()">Export Excel (.xlsx)</button>
+          <button class="btn btn-primary btn-sm" onclick="openAddManualAccountModal()">+ Tambah Akun Guru</button>
+        </div>
+      </div>
+
+      <div class="card-body">
+        <div class="row-between" style="margin-bottom:14px;">
+          <div class="row" style="flex:1;min-width:220px;">
+            <input class="input input-sm" style="max-width:340px;" placeholder="Cari nama guru, sekolah, kode pesanan, email, WA..." value="${escapeHtml(searchQuery)}" oninput="searchQuery=this.value; renderApp();" />
+            <select class="select select-sm" style="width:auto;" onchange="filterStatus=this.value; renderApp();">
+              <option value="ALL" ${filterStatus === 'ALL' ? 'selected' : ''}>Semua Status</option>
+              <option value="PENDING" ${filterStatus === 'PENDING' ? 'selected' : ''}>Menunggu Aktivasi</option>
+              <option value="ACTIVE" ${filterStatus === 'ACTIVE' ? 'selected' : ''}>Sudah Aktif</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Kode &amp; Tanggal</th>
+                <th>Nama Guru &amp; Sekolah</th>
+                <th>Email &amp; WhatsApp</th>
+                <th>Paket, Biaya &amp; Pembayaran</th>
+                <th>Status</th>
+                <th class="text-right">Aksi Admin</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0 ? `
+                <tr><td colspan="6" style="text-align:center;padding:30px;color:var(--text-light);">Tidak ada data pesanan yang cocok.</td></tr>
+              ` : filtered.map(acc => {
+                const isActive = acc.status === 'Aktif';
+                const isDemo = acc.id === 'acc_demo';
+                const priceText = resolveAccountPrice(acc);
+                return `
+                  <tr>
+                    <td>
+                      <code class="code-pill">${escapeHtml(acc.orderCode)}</code>
+                      <div class="text-muted" style="font-size:11.5px;margin-top:3px;">${escapeHtml(acc.createdAt || '-')}</div>
+                    </td>
+                    <td>
+                      <div class="font-bold">${escapeHtml(acc.teacherName)} ${isDemo ? '<span class="badge badge-neutral">Demo</span>' : ''}</div>
+                      <div class="text-muted" style="font-size:12px;">${escapeHtml(acc.schoolName)} • ${escapeHtml(acc.schoolLevel || '-')}</div>
+                      ${acc.notes ? `<div class="text-muted" style="font-size:11.5px;font-style:italic;">Catatan: ${escapeHtml(acc.notes)}</div>` : ''}
+                    </td>
+                    <td style="font-size:12.5px;">
+                      <div>${escapeHtml(acc.email)}</div>
+                      <div class="font-mono text-muted">${escapeHtml(formatWaDisplay(acc.phone))}</div>
+                    </td>
+                    <td style="font-size:12.5px;">
+                      <div class="font-bold">${escapeHtml(acc.packageName || '-')} <span style="color:var(--primary);">(${escapeHtml(priceText)})</span></div>
+                      <div class="text-muted">${escapeHtml(acc.paymentMethod || '-')}</div>
+                    </td>
+                    <td>
+                      <span class="badge ${isActive ? 'badge-success' : 'badge-warning'}">${escapeHtml(acc.status)}</span>
+                    </td>
+                    <td class="text-right" style="white-space:nowrap;">
+                      ${isActive ? `
+                        ${!isDemo ? `<button class="btn btn-outline btn-xs" onclick="setAccountStatus('${acc.id}', 'Menunggu Aktivasi')">Nonaktifkan</button>` : ''}
+                        <button class="btn btn-wa-soft btn-xs" onclick="notifyTeacherActiveWa('${acc.id}')">Kirim WA Aktif</button>
+                      ` : `
+                        <button class="btn btn-primary btn-xs" onclick="setAccountStatus('${acc.id}', 'Aktif')">✓ Aktifkan Akun</button>
+                      `}
+                      ${!isDemo ? `<button class="btn btn-outline btn-xs" onclick="openEditAccountModal('${acc.id}')">Edit</button>` : ''}
+                      ${!isDemo ? `<button class="btn btn-danger-soft btn-xs" onclick="deleteAccount('${acc.id}')">Hapus</button>` : ''}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================================
+   TAB 2: KELOLA BIAYA, PAKET & PEMBAYARAN (SINKRON LANGSUNG KE APLIKASI GURU)
+   ============================================================================ */
+function renderPricingTab() {
+  const packages = portalConfig.packages || [];
+  const banks = portalConfig.payment?.banks || [];
+  const qris = portalConfig.payment?.qris || { merchant: 'edutech' };
+
+  return `
+    <!-- Daftar Paket & Biaya -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Daftar Paket &amp; Biaya Aplikasi</h2>
+          <p class="card-subtitle">Ubah biaya, nama paket, atau fitur di sini — perubahan langsung muncul di halaman Beranda &amp; Pesan Aplikasi Guru.</p>
+        </div>
+        <div class="row">
+          <button class="btn btn-outline btn-sm" onclick="confirmResetConfigDefault()">Reset Default</button>
+          <button class="btn btn-primary btn-sm" onclick="openPackageModal()">+ Tambah Paket Baru</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="grid-3">
+          ${packages.map((pkg, idx) => `
+            <div class="pkg-admin-card">
+              <div class="row-between">
+                <span class="badge ${idx === 0 ? 'badge-success' : 'badge-neutral'}">${escapeHtml(pkg.badge || 'Paket')}</span>
+                <div class="row" style="gap:4px;">
+                  <button class="btn btn-outline btn-xs" onclick="openPackageModal('${escapeHtml(pkg.id)}')">Edit Detail</button>
+                  ${packages.length > 1 ? `<button class="btn btn-danger-soft btn-xs" onclick="deletePackage('${escapeHtml(pkg.id)}')">Hapus</button>` : ''}
+                </div>
+              </div>
+              <div>
+                <div class="font-bold" style="font-size:15.5px;">${escapeHtml(pkg.name)}</div>
+                <div class="pkg-admin-price">${escapeHtml(pkg.price)}</div>
+                <div class="text-muted" style="font-size:12px;">${escapeHtml(pkg.period)}</div>
+              </div>
+              <p class="text-muted" style="margin:0;font-size:12.5px;">${escapeHtml(pkg.desc)}</p>
+              <ul class="pkg-feature-list">
+                ${(pkg.features || []).map(f => `<li>${escapeHtml(f)}</li>`).join('')}
+              </ul>
+              <form class="quick-price-row" onsubmit="quickUpdatePackagePrice(event, '${escapeHtml(pkg.id)}')">
+                <input id="qp-${escapeHtml(pkg.id)}" class="input input-sm" value="${escapeHtml(pkg.price)}" placeholder="Misal: Rp 125.000" required />
+                <button type="submit" class="btn btn-primary btn-sm">Simpan Biaya</button>
+              </form>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+
+    <!-- Pengaturan Rekening Pembayaran & WA Admin -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Rekening Bank Tujuan</h2>
+            <p class="card-subtitle">Tampil otomatis di halaman Pesan Aplikasi Guru</p>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="openBankModal()">+ Tambah Rekening</button>
+        </div>
+        <div class="card-body stack" style="gap:10px;">
+          ${banks.length === 0 ? `
+            <div class="text-muted" style="text-align:center;padding:16px;">Belum ada rekening bank.</div>
+          ` : banks.map(b => `
+            <div class="bank-admin-item">
+              <div>
+                <div class="font-bold">${escapeHtml(b.bank)} — <span class="font-mono">${escapeHtml(b.number)}</span></div>
+                <div class="text-muted" style="font-size:12px;">a.n. ${escapeHtml(b.holder)}</div>
+              </div>
+              <div class="row" style="gap:6px;">
+                <button class="btn btn-outline btn-xs" onclick="openBankModal('${escapeHtml(b.id)}')">Edit</button>
+                <button class="btn btn-danger-soft btn-xs" onclick="deleteBank('${escapeHtml(b.id)}')">Hapus</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">QRIS &amp; Nomor WhatsApp Admin</h2>
+            <p class="card-subtitle">Digunakan saat guru menekan "Konfirmasi via WA Admin"</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form class="stack" style="gap:12px;" onsubmit="savePaymentGeneralSettings(event)">
+            <div class="form-group">
+              <label class="form-label" for="cfg-admin-wa">Nomor WhatsApp Admin Penerima Pesanan *</label>
+              <input id="cfg-admin-wa" class="input" required value="${escapeHtml(portalConfig.adminWa || '')}" placeholder="Contoh: 081234567890 atau 6281234567890" />
+              <span class="text-muted" style="font-size:11.5px;">Format tersimpan: ${escapeHtml(formatWaDisplay(portalConfig.adminWa))}</span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="cfg-qris-merchant">Nama Merchant QRIS *</label>
+              <input id="cfg-qris-merchant" class="input" required value="${escapeHtml(qris.merchant || 'edutech')}" placeholder="Contoh: edutech" />
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary">Simpan &amp; Terapkan ke Aplikasi Guru</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* Handler Pengelolaan Biaya, Paket & Pembayaran */
+function quickUpdatePackagePrice(e, pkgId) {
+  e.preventDefault();
+  loadPortalConfig();
+  const input = document.getElementById(`qp-${pkgId}`);
+  if (!input) return;
+  const newPrice = input.value.trim();
+  if (!newPrice) return;
+  const pkg = portalConfig.packages.find(p => p.id === pkgId);
+  if (!pkg) return;
+  pkg.price = newPrice;
+  savePortalConfig(true);
+  showToast(`Biaya "${pkg.name}" diubah menjadi ${newPrice} dan langsung tampil di Aplikasi Guru!`, 'success');
+  renderApp();
+}
+
+function openPackageModal(pkgId = null) {
+  loadPortalConfig();
+  const pkg = pkgId ? portalConfig.packages.find(p => p.id === pkgId) : null;
+  const isEdit = Boolean(pkg);
+
+  openModal({
+    title: isEdit ? `Edit Paket — ${pkg.name}` : 'Tambah Paket Baru',
+    bodyHtml: `
+      <form id="pkg-form" class="form-grid" onsubmit="savePackageForm(event, '${isEdit ? escapeHtml(pkg.id) : ''}')">
+        <div class="form-group full">
+          <label class="form-label">Nama Paket *</label>
+          <input id="pkg-name" class="input" required value="${escapeHtml(pkg ? pkg.name : '')}" placeholder="Contoh: Paket Guru Individu" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Biaya / Harga *</label>
+          <input id="pkg-price" class="input" required value="${escapeHtml(pkg ? pkg.price : 'Rp 99.000')}" placeholder="Contoh: Rp 125.000" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Label / Badge</label>
+          <input id="pkg-badge" class="input" value="${escapeHtml(pkg ? pkg.badge : 'Paket Pilihan')}" placeholder="Contoh: Paling Populer" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Keterangan Periode / Lisensi *</label>
+          <input id="pkg-period" class="input" required value="${escapeHtml(pkg ? pkg.period : 'sekali bayar / aktif selamanya')}" placeholder="Contoh: sekali bayar / aktif selamanya" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Deskripsi Singkat</label>
+          <textarea id="pkg-desc" class="textarea" rows="2" placeholder="Penjelasan singkat paket...">${escapeHtml(pkg ? pkg.desc : '')}</textarea>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Daftar Fitur (1 fitur per baris)</label>
+          <textarea id="pkg-features" class="textarea" rows="5" placeholder="Absensi Harian & Rekap Bulanan otomatis&#10;Terhubung langsung ke WhatsApp Orang Tua">${escapeHtml(pkg ? (pkg.features || []).join('\n') : '')}</textarea>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="pkg-form" class="btn btn-primary">Simpan &amp; Sinkronkan</button>
+    `
+  });
+}
+
+function savePackageForm(e, pkgId) {
+  e.preventDefault();
+  loadPortalConfig();
+  const name = document.getElementById('pkg-name').value.trim();
+  const price = document.getElementById('pkg-price').value.trim();
+  const badge = document.getElementById('pkg-badge').value.trim() || 'Paket';
+  const period = document.getElementById('pkg-period').value.trim();
+  const desc = document.getElementById('pkg-desc').value.trim();
+  const features = document.getElementById('pkg-features').value
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if (pkgId) {
+    const pkg = portalConfig.packages.find(p => p.id === pkgId);
+    if (pkg) {
+      pkg.name = name;
+      pkg.price = price;
+      pkg.badge = badge;
+      pkg.period = period;
+      pkg.desc = desc;
+      pkg.features = features;
+    }
+  } else {
+    portalConfig.packages.push({
+      id: generateId('pkg'),
+      name,
+      price,
+      badge,
+      period,
+      desc,
+      features
+    });
+  }
+
+  savePortalConfig(true);
+  closeModal();
+  showToast(`Perubahan paket "${name}" (${price}) langsung diterapkan ke Aplikasi Guru!`, 'success');
+  renderApp();
+}
+
+function deletePackage(pkgId) {
+  loadPortalConfig();
+  if (portalConfig.packages.length <= 1) {
+    showToast('Minimal harus ada 1 paket aktif.', 'error');
+    return;
+  }
+  const pkg = portalConfig.packages.find(p => p.id === pkgId);
+  if (!pkg) return;
+  openModal({
+    title: 'Hapus Paket',
+    bodyHtml: `<p style="margin:0;color:var(--text-muted);">Yakin ingin menghapus paket <strong>${escapeHtml(pkg.name)}</strong> (${escapeHtml(pkg.price)})? Perubahan langsung berlaku di Aplikasi Guru.</p>`,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button class="btn btn-danger" onclick="confirmDeletePackage('${escapeHtml(pkg.id)}')">Hapus Paket</button>
+    `
+  });
+}
+
+function confirmDeletePackage(pkgId) {
+  loadPortalConfig();
+  portalConfig.packages = portalConfig.packages.filter(p => p.id !== pkgId);
+  savePortalConfig(true);
+  closeModal();
+  showToast('Paket dihapus dan langsung disinkronkan ke Aplikasi Guru.', 'info');
+  renderApp();
+}
+
+function openBankModal(bankId = null) {
+  loadPortalConfig();
+  const bank = bankId ? (portalConfig.payment?.banks || []).find(b => b.id === bankId) : null;
+  const isEdit = Boolean(bank);
+
+  openModal({
+    title: isEdit ? `Edit Rekening — ${bank.bank}` : 'Tambah Rekening Bank',
+    bodyHtml: `
+      <form id="bank-form" class="stack" style="gap:12px;" onsubmit="saveBankForm(event, '${isEdit ? escapeHtml(bank.id) : ''}')">
+        <div class="form-group">
+          <label class="form-label">Nama Bank *</label>
+          <input id="b-name" class="input" required value="${escapeHtml(bank ? bank.bank : '')}" placeholder="Contoh: Bank BRI / Bank Mandiri" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Nomor Rekening *</label>
+          <input id="b-number" class="input" required value="${escapeHtml(bank ? bank.number : '')}" placeholder="Contoh: 356101021986505" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Atas Nama (Pemilik Rekening) *</label>
+          <input id="b-holder" class="input" required value="${escapeHtml(bank ? bank.holder : '')}" placeholder="Nama pemilik rekening" />
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button type="submit" form="bank-form" class="btn btn-primary">Simpan &amp; Sinkronkan</button>
+    `
+  });
+}
+
+function saveBankForm(e, bankId) {
+  e.preventDefault();
+  loadPortalConfig();
+  const bankName = document.getElementById('b-name').value.trim();
+  const number = document.getElementById('b-number').value.trim();
+  const holder = document.getElementById('b-holder').value.trim();
+
+  portalConfig.payment = portalConfig.payment || { banks: [], qris: {} };
+  portalConfig.payment.banks = portalConfig.payment.banks || [];
+
+  if (bankId) {
+    const b = portalConfig.payment.banks.find(x => x.id === bankId);
+    if (b) {
+      b.bank = bankName;
+      b.number = number;
+      b.holder = holder;
+    }
+  } else {
+    portalConfig.payment.banks.push({
+      id: generateId('bank'),
+      bank: bankName,
+      number,
+      holder
+    });
+  }
+
+  savePortalConfig(true);
+  closeModal();
+  showToast(`Rekening ${bankName} berhasil disimpan & langsung tampil di Aplikasi Guru!`, 'success');
+  renderApp();
+}
+
+function deleteBank(bankId) {
+  loadPortalConfig();
+  portalConfig.payment.banks = (portalConfig.payment?.banks || []).filter(b => b.id !== bankId);
+  savePortalConfig(true);
+  showToast('Rekening bank dihapus & disinkronkan.', 'info');
+  renderApp();
+}
+
+function savePaymentGeneralSettings(e) {
+  e.preventDefault();
+  loadPortalConfig();
+  const rawWa = document.getElementById('cfg-admin-wa').value.trim();
+  const normWa = normalizeWaNumber(rawWa) || rawWa;
+  const merchant = document.getElementById('cfg-qris-merchant').value.trim() || 'edutech';
+
+  portalConfig.adminWa = normWa;
+  portalConfig.payment = portalConfig.payment || createDefaultPortalConfig().payment;
+  portalConfig.payment.qris = {
+    ...createDefaultPortalConfig().payment.qris,
+    ...(portalConfig.payment.qris || {}),
+    merchant
+  };
+
+  savePortalConfig(true);
+  showToast('Pengaturan WA Admin & QRIS berhasil diterapkan ke Aplikasi Guru!', 'success');
+  renderApp();
+}
+
+function confirmResetConfigDefault() {
+  openModal({
+    title: 'Reset Biaya & Paket ke Default',
+    bodyHtml: `<p style="margin:0;color:var(--text-muted);">Kembalikan seluruh daftar paket, biaya, rekening bank, dan pengaturan QRIS ke bawaan awal?</p>`,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Batal</button>
+      <button class="btn btn-danger" onclick="resetConfigDefault()">Ya, Reset Default</button>
+    `
+  });
+}
+
+function resetConfigDefault() {
+  portalConfig = createDefaultPortalConfig();
+  savePortalConfig(true);
+  closeModal();
+  showToast('Biaya, paket & pembayaran dikembalikan ke pengaturan default.', 'info');
+  renderApp();
 }
 
 /* Auth Handlers */
@@ -369,6 +1037,7 @@ function handleAdminLogin(e) {
     setAdminLoggedIn(true);
     showToast('Selamat datang di Panel Admin!', 'success');
     renderApp();
+    if (isCloudConfigured()) syncAdminFromCloud(true);
   } else {
     errEl.textContent = 'Username atau kata sandi admin tidak sesuai.';
     errEl.classList.remove('hidden');
@@ -383,8 +1052,13 @@ function handleAdminLogout() {
 
 function refreshFromStorage() {
   loadPortalDb();
-  showToast('Daftar pesanan berhasil disegarkan.', 'info');
-  renderApp();
+  loadPortalConfig();
+  if (isCloudConfigured()) {
+    syncAdminFromCloud(false);
+  } else {
+    showToast('Data pesanan & biaya berhasil disegarkan.', 'info');
+    renderApp();
+  }
 }
 
 /* Aksi Aktivasi & Kelola Akun */
@@ -393,12 +1067,14 @@ function setAccountStatus(accId, newStatus) {
   const acc = portalDb.accounts.find(a => a.id === accId);
   if (!acc) return;
   acc.status = newStatus;
+  acc.updatedAt = new Date().toISOString();
   const ord = (portalDb.orders || []).find(o => o.orderCode === acc.orderCode);
   if (ord) ord.status = newStatus === 'Aktif' ? 'Aktif & Terverifikasi' : 'Menunggu Aktivasi';
-  savePortalDb();
+  savePortalDb(true);
+  pushAccountToCloud(acc);
   showToast(
     newStatus === 'Aktif'
-      ? `Akun ${acc.teacherName} (${acc.orderCode}) berhasil DIAKTIFKAN!`
+      ? `Akun ${acc.teacherName} (${acc.orderCode}) DIAKTIFKAN & langsung bisa login di Aplikasi Guru!`
       : `Akun ${acc.teacherName} dinonaktifkan.`,
     newStatus === 'Aktif' ? 'success' : 'info'
   );
@@ -436,13 +1112,18 @@ function confirmDeleteAccount(accId) {
   if (acc && portalDb.orders) {
     portalDb.orders = portalDb.orders.filter(o => o.orderCode !== acc.orderCode);
   }
-  savePortalDb();
+  savePortalDb(true);
+  deleteAccountFromCloud(accId);
   closeModal();
   showToast('Akun & pesanan dihapus.', 'info');
   renderApp();
 }
 
 function openAddManualAccountModal() {
+  loadPortalConfig();
+  const pkgs = portalConfig.packages || [];
+  const payOpts = getPaymentMethodOptions();
+
   openModal({
     title: 'Tambah Akun Guru Secara Manual',
     bodyHtml: `
@@ -468,19 +1149,15 @@ function openAddManualAccountModal() {
           <input id="m-pass" class="input" required value="123456" />
         </div>
         <div class="form-group">
-          <label class="form-label">Paket</label>
+          <label class="form-label">Paket &amp; Biaya</label>
           <select id="m-pkg" class="select">
-            <option value="Paket Guru Individu">Paket Guru Individu</option>
-            <option value="Paket Sekolah (Multi-Guru)">Paket Sekolah (Multi-Guru)</option>
-            <option value="Paket Custom / Yayasan">Paket Custom / Yayasan</option>
+            ${pkgs.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} — ${escapeHtml(p.price)}</option>`).join('')}
           </select>
         </div>
         <div class="form-group">
           <label class="form-label">Metode Pembayaran</label>
           <select id="m-pay" class="select">
-            <option value="Transfer Bank BRI (356101021986505)">Transfer Bank BRI (356101021986505)</option>
-            <option value="Transfer Bank BSI (7380851638)">Transfer Bank BSI (7380851638)</option>
-            <option value="Scan QRIS (edutech)">Scan QRIS (edutech)</option>
+            ${payOpts.map(opt => `<option value="${escapeHtml(opt)}">${escapeHtml(opt)}</option>`).join('')}
           </select>
         </div>
         <div class="form-group">
@@ -502,11 +1179,14 @@ function openAddManualAccountModal() {
 function saveManualAccount(e) {
   e.preventDefault();
   loadPortalDb();
+  loadPortalConfig();
   const email = document.getElementById('m-email').value.trim().toLowerCase();
   if (portalDb.accounts.some(a => a.email.toLowerCase() === email)) {
     showToast('Email tersebut sudah terdaftar.', 'error');
     return;
   }
+  const pkgId = document.getElementById('m-pkg').value;
+  const pkg = portalConfig.packages.find(p => p.id === pkgId) || portalConfig.packages[0];
   const orderCode = generateOrderCode();
   const status = document.getElementById('m-status').value;
   const acc = {
@@ -519,7 +1199,9 @@ function saveManualAccount(e) {
     email,
     phone: document.getElementById('m-phone').value.trim(),
     password: document.getElementById('m-pass').value,
-    packageName: document.getElementById('m-pkg').value,
+    packageId: pkg ? pkg.id : 'individu',
+    packageName: pkg ? pkg.name : 'Paket Guru Individu',
+    packagePrice: pkg ? pkg.price : '-',
     paymentMethod: document.getElementById('m-pay').value,
     status,
     includeDemoData: false,
@@ -528,9 +1210,10 @@ function saveManualAccount(e) {
   portalDb.accounts.unshift(acc);
   portalDb.orders = portalDb.orders || [];
   portalDb.orders.unshift({ ...acc });
-  savePortalDb();
+  savePortalDb(true);
+  pushAccountToCloud(acc);
   closeModal();
-  showToast(`Akun ${acc.teacherName} (${orderCode}) ditambahkan.`, 'success');
+  showToast(`Akun ${acc.teacherName} (${orderCode}) ditambahkan & langsung sinkron.`, 'success');
   renderApp();
 }
 
@@ -538,7 +1221,7 @@ function openEditAccountModal(accId) {
   const acc = portalDb.accounts.find(a => a.id === accId);
   if (!acc) return;
   openModal({
-    title: `Edit Akun — ${acc.teacherName}`,
+    title: `Edit Akun & Profil Guru — ${acc.teacherName}`,
     bodyHtml: `
       <form id="edit-acc-form" class="form-grid" onsubmit="saveEditAccount(event, '${acc.id}')">
         <div class="form-group">
@@ -550,6 +1233,14 @@ function openEditAccountModal(accId) {
           <input id="e-school" class="input" required value="${escapeHtml(acc.schoolName)}" />
         </div>
         <div class="form-group">
+          <label class="form-label">Jenjang Pendidikan</label>
+          <input id="e-level" class="input" value="${escapeHtml(acc.schoolLevel || 'SMP / MTs')}" placeholder="SD / MI, SMP / MTs, SMA / MA..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Mata Pelajaran / Wali Kelas</label>
+          <input id="e-subject" class="input" value="${escapeHtml(acc.mainSubject || 'Matematika')}" />
+        </div>
+        <div class="form-group">
           <label class="form-label">Email</label>
           <input id="e-email" type="email" class="input" required value="${escapeHtml(acc.email)}" />
         </div>
@@ -557,7 +1248,11 @@ function openEditAccountModal(accId) {
           <label class="form-label">No. WA</label>
           <input id="e-phone" class="input" required value="${escapeHtml(acc.phone)}" />
         </div>
-        <div class="form-group full">
+        <div class="form-group">
+          <label class="form-label">Biaya Pesanan</label>
+          <input id="e-price" class="input" value="${escapeHtml(resolveAccountPrice(acc))}" />
+        </div>
+        <div class="form-group">
           <label class="form-label">Reset / Ubah Kata Sandi</label>
           <input id="e-pass" class="input" required value="${escapeHtml(acc.password)}" />
         </div>
@@ -565,7 +1260,7 @@ function openEditAccountModal(accId) {
     `,
     footerHtml: `
       <button class="btn btn-outline" onclick="closeModal()">Batal</button>
-      <button type="submit" form="edit-acc-form" class="btn btn-primary">Simpan Perubahan</button>
+      <button type="submit" form="edit-acc-form" class="btn btn-primary">Simpan &amp; Terapkan ke Aplikasi Guru</button>
     `
   });
 }
@@ -577,12 +1272,26 @@ function saveEditAccount(e, accId) {
   if (!acc) return;
   acc.teacherName = document.getElementById('e-name').value.trim();
   acc.schoolName = document.getElementById('e-school').value.trim();
+  acc.schoolLevel = document.getElementById('e-level').value.trim() || acc.schoolLevel || 'SMP / MTs';
+  acc.mainSubject = document.getElementById('e-subject').value.trim() || acc.mainSubject || 'Matematika';
   acc.email = document.getElementById('e-email').value.trim().toLowerCase();
   acc.phone = document.getElementById('e-phone').value.trim();
+  acc.packagePrice = document.getElementById('e-price').value.trim();
   acc.password = document.getElementById('e-pass').value;
-  savePortalDb();
+  acc.updatedAt = new Date().toISOString();
+  const ord = (portalDb.orders || []).find(o => o.orderCode === acc.orderCode);
+  if (ord) {
+    ord.teacherName = acc.teacherName;
+    ord.schoolName = acc.schoolName;
+    ord.schoolLevel = acc.schoolLevel;
+    ord.email = acc.email;
+    ord.phone = acc.phone;
+    ord.packagePrice = acc.packagePrice;
+  }
+  savePortalDb(true);
+  pushAccountToCloud(acc);
   closeModal();
-  showToast('Data akun diperbarui.', 'success');
+  showToast('Perbaikan profil & akun guru langsung diterapkan ke Aplikasi Guru!', 'success');
   renderApp();
 }
 
@@ -625,14 +1334,15 @@ function exportOrdersExcel() {
     return;
   }
   loadPortalDb();
+  loadPortalConfig();
   const aoa = [
     ['DAFTAR PESANAN & AKUN GURU — SIADMIN GURU'],
     ['Diekspor pada', getTodayISO()],
     [],
-    ['Kode Pesanan', 'Tanggal', 'Nama Guru', 'Sekolah', 'Jenjang', 'Email', 'Nomor WA', 'Paket', 'Metode Pembayaran', 'Status', 'Catatan'],
+    ['Kode Pesanan', 'Tanggal', 'Nama Guru', 'Sekolah', 'Jenjang', 'Email', 'Nomor WA', 'Paket', 'Biaya', 'Metode Pembayaran', 'Status', 'Catatan'],
     ...portalDb.accounts.map(a => [
       a.orderCode, a.createdAt || '', a.teacherName, a.schoolName, a.schoolLevel || '',
-      a.email, normalizeWaNumber(a.phone) || a.phone || '', a.packageName || '', a.paymentMethod || '', a.status, a.notes || ''
+      a.email, normalizeWaNumber(a.phone) || a.phone || '', a.packageName || '', resolveAccountPrice(a), a.paymentMethod || '', a.status, a.notes || ''
     ])
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -645,14 +1355,19 @@ function exportOrdersExcel() {
 
 function exportBackupJson() {
   loadPortalDb();
-  const blob = new Blob([JSON.stringify(portalDb, null, 2)], { type: 'application/json' });
+  loadPortalConfig();
+  const payload = {
+    ...portalDb,
+    config: portalConfig
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Backup_Pesanan_Admin_${getTodayISO()}.json`;
+  a.download = `Backup_SiAdmin_Admin_${getTodayISO()}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  showToast('Backup JSON diunduh.', 'success');
+  showToast('Backup JSON (pesanan & biaya) diunduh.', 'success');
 }
 
 function importBackupJson(e) {
@@ -663,9 +1378,19 @@ function importBackupJson(e) {
     try {
       const parsed = JSON.parse(ev.target.result);
       if (!parsed || !Array.isArray(parsed.accounts)) throw new Error('Invalid');
-      portalDb = parsed;
-      savePortalDb();
-      showToast('Data pesanan berhasil diimpor!', 'success');
+      portalDb = {
+        accounts: parsed.accounts,
+        orders: Array.isArray(parsed.orders) ? parsed.orders : []
+      };
+      savePortalDb(true);
+      if (isCloudConfigured()) {
+        window.SiAdminCloud.upsertAccountsBatch(portalDb.accounts).catch(() => {});
+      }
+      if (parsed.config && Array.isArray(parsed.config.packages)) {
+        portalConfig = parsed.config;
+        savePortalConfig(true);
+      }
+      showToast('Data pesanan & konfigurasi berhasil diimpor!', 'success');
       renderApp();
     } catch (err) {
       showToast('File JSON tidak valid.', 'error');
@@ -676,16 +1401,173 @@ function importBackupJson(e) {
   r.readAsText(file);
 }
 
-/* Sinkronisasi real-time antar tab pada origin yang sama */
-window.addEventListener('storage', e => {
-  if (e.key === PORTAL_STORAGE_KEY && isAdminLoggedIn()) {
-    loadPortalDb();
+/* Sinkronisasi real-time antar tab (storage event + BroadcastChannel + focus) */
+function checkForExternalUpdates(sourceMsg = '') {
+  if (!isAdminLoggedIn()) return;
+  const modalOpen = !document.getElementById('modal-overlay')?.classList.contains('hidden');
+  const rawAcc = localStorage.getItem(PORTAL_STORAGE_KEY) || '';
+  const rawCfg = localStorage.getItem(PORTAL_CONFIG_KEY) || '';
+  const accChanged = rawAcc && rawAcc !== lastKnownAccountsRaw;
+  const cfgChanged = rawCfg && rawCfg !== lastKnownConfigRaw;
+
+  if (!accChanged && !cfgChanged) return;
+
+  const prevIds = new Set((portalDb?.accounts || []).map(a => a.id));
+  if (accChanged) loadPortalDb();
+  if (cfgChanged) loadPortalConfig();
+
+  if (accChanged) {
+    const newOnes = (portalDb.accounts || []).filter(a => !prevIds.has(a.id));
+    if (newOnes.length > 0) {
+      showToast(`Pesanan baru masuk dari ${newOnes[0].teacherName} (${newOnes[0].orderCode})!`, 'success');
+    } else if (sourceMsg) {
+      showToast(sourceMsg, 'info');
+    }
+  }
+
+  if (!modalOpen) {
     renderApp();
-    showToast('Ada pembaruan pesanan baru!', 'info');
+  }
+}
+
+window.addEventListener('storage', e => {
+  if (e.key === PORTAL_STORAGE_KEY || e.key === PORTAL_CONFIG_KEY) {
+    checkForExternalUpdates('Ada pembaruan data pesanan!');
   }
 });
 
+if (syncChannel) {
+  syncChannel.onmessage = ev => {
+    if (ev.data && ev.data.source === 'aplikasi-guru') {
+      checkForExternalUpdates('Pesanan baru diterima dari Aplikasi Guru!');
+    }
+  };
+}
+
+/* Modal Pengaturan Cloud Sync (Supabase Online Antar Perangkat) */
+function openCloudSyncModal() {
+  const cfg = window.SiAdminCloud ? window.SiAdminCloud.getConfig() : { supabaseUrl: '', supabaseAnonKey: '' };
+  const sql = window.SiAdminCloud ? window.SiAdminCloud.SCHEMA_SQL : '';
+  openModal({
+    title: 'Sinkronisasi Cloud Online (Supabase)',
+    bodyHtml: `
+      <div class="stack" style="gap:14px;">
+        <div class="alert alert-info" style="font-size:12.5px;">
+          Hubungkan ke proyek <strong>Supabase gratis</strong> agar pesanan guru dari HP/laptop manapun otomatis masuk ke Panel Admin, dan perbaikan/aktivasi Admin langsung tampil di Aplikasi Guru secara online.
+        </div>
+        <form id="cloud-sync-form" class="stack" style="gap:10px;" onsubmit="saveCloudSyncSettings(event)">
+          <div class="form-group">
+            <label class="form-label">Supabase Project URL *</label>
+            <input id="cs-url" class="input" placeholder="https://xxxxxxxxxxxx.supabase.co" value="${escapeHtml(cfg.supabaseUrl)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Supabase Anon / Publishable Key *</label>
+            <input id="cs-key" class="input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." value="${escapeHtml(cfg.supabaseAnonKey)}" />
+          </div>
+          <div id="cs-test-result" class="alert hidden"></div>
+          <div class="row">
+            <button type="submit" class="btn btn-primary btn-sm">Simpan &amp; Tes Koneksi</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="pushAllLocalToCloud()">↑ Unggah Data Lokal ke Cloud</button>
+          </div>
+        </form>
+        <div class="form-group">
+          <div class="row-between">
+            <label class="form-label">SQL Setup Tabel (Jalankan sekali di Supabase SQL Editor)</label>
+            <button type="button" class="btn btn-outline btn-xs" onclick="copyCloudSchemaSql()">Salin SQL</button>
+          </div>
+          <textarea id="cs-sql" class="textarea font-mono" rows="6" readonly style="font-size:11.5px;background:#f8fafc;">${escapeHtml(sql)}</textarea>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <button class="btn btn-outline" onclick="closeModal()">Tutup</button>
+    `
+  });
+}
+
+async function saveCloudSyncSettings(e) {
+  e.preventDefault();
+  if (!window.SiAdminCloud) return;
+  const url = document.getElementById('cs-url').value.trim();
+  const key = document.getElementById('cs-key').value.trim();
+  const resBox = document.getElementById('cs-test-result');
+
+  window.SiAdminCloud.setOverrideConfig(url, key);
+  if (!url && !key) {
+    resBox.className = 'alert alert-info';
+    resBox.textContent = 'Pengaturan Cloud di browser ini dikosongkan (kembali ke mode default/lokal).';
+    renderApp();
+    return;
+  }
+
+  resBox.className = 'alert alert-info';
+  resBox.textContent = 'Menguji koneksi ke Supabase...';
+
+  const result = await window.SiAdminCloud.testConnection();
+  resBox.className = `alert ${result.ok ? 'alert-success' : 'alert-danger'}`;
+  resBox.textContent = result.message;
+
+  if (result.ok) {
+    showToast('Cloud Sync Supabase aktif!', 'success');
+    await syncAdminFromCloud(true);
+    renderApp();
+  }
+}
+
+async function pushAllLocalToCloud() {
+  if (!isCloudConfigured()) {
+    showToast('Simpan URL & Anon Key Supabase terlebih dahulu.', 'error');
+    return;
+  }
+  loadPortalDb();
+  loadPortalConfig();
+  try {
+    await window.SiAdminCloud.savePortalConfig(portalConfig);
+    await window.SiAdminCloud.upsertAccountsBatch(portalDb.accounts || []);
+    showToast('Seluruh akun guru & biaya paket berhasil diunggah ke Cloud Supabase!', 'success');
+  } catch (err) {
+    showToast(`Gagal mengunggah ke Cloud: ${err.message}`, 'error');
+  }
+}
+
+function copyCloudSchemaSql() {
+  const el = document.getElementById('cs-sql');
+  if (!el) return;
+  const text = el.value;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast('SQL Supabase disalin!', 'success'));
+  } else {
+    el.select();
+    document.execCommand('copy');
+    showToast('SQL Supabase disalin!', 'success');
+  }
+}
+
+window.addEventListener('focus', () => {
+  checkForExternalUpdates();
+  if (isAdminLoggedIn() && isCloudConfigured()) {
+    syncAdminFromCloud(true);
+  }
+});
+
+// Polling ringan setiap 2 detik lokal & setiap 5 detik Cloud saat tab aktif
+setInterval(() => {
+  if (!document.hidden && isAdminLoggedIn()) {
+    checkForExternalUpdates();
+  }
+}, 2000);
+
+setInterval(() => {
+  if (!document.hidden && isAdminLoggedIn() && isCloudConfigured()) {
+    syncAdminFromCloud(true);
+  }
+}, 5000);
+
 document.addEventListener('DOMContentLoaded', () => {
+  loadPortalConfig();
   loadPortalDb();
   renderApp();
+  if (isAdminLoggedIn() && isCloudConfigured()) {
+    syncAdminFromCloud(true);
+  }
 });
